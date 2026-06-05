@@ -239,6 +239,8 @@ def walk_forward_backtest(
         counts[lab[i], lab[i + 1]] += 1.0
 
     strategy_returns = np.empty(len(lab) - 1 - min_train, dtype=float)
+    n_hit = 0  # days the signed signal called next-day direction correctly
+    n_dir = 0  # days with a non-flat signal AND a non-flat next return
     for k, t in enumerate(range(min_train, len(lab) - 1)):
         # counts now holds exactly the transitions among labels[:t]
         # (indices 0..t-1), which is what the from-scratch build used.
@@ -249,25 +251,42 @@ def walk_forward_backtest(
         current_state = lab[t]
         signal = float(P_t[current_state, 2] - P_t[current_state, 0])
         position = float(np.sign(signal))
-        strategy_returns[k] = position * rets[t + 1]
+        nxt = rets[t + 1]
+        strategy_returns[k] = position * nxt
+        if signal != 0.0 and nxt != 0.0:
+            n_dir += 1
+            if np.sign(signal) == np.sign(nxt):
+                n_hit += 1
 
         # Slide the window forward by one: add the transition t-1 -> t so that
         # next iteration's `counts` covers labels[:t+1].
         counts[lab[t - 1], lab[t]] += 1.0
 
+    def _sharpe(x: np.ndarray) -> float:
+        s = x.std(ddof=1) if len(x) > 1 else 0.0
+        return float(x.mean() / s * np.sqrt(252)) if s and np.isfinite(s) else float("nan")
+
     sr = strategy_returns
-    std = sr.std(ddof=1) if len(sr) > 1 else 0.0
-    if std == 0 or not np.isfinite(std):
-        sharpe = float("nan")
-    else:
-        sharpe = float(sr.mean() / std * np.sqrt(252))
+    sharpe = _sharpe(sr)
 
     equity = (1.0 + sr).cumprod()
     running_max = np.maximum.accumulate(equity)
     drawdown = (equity - running_max) / running_max
     max_dd = float(drawdown.min()) if len(drawdown) else float("nan")
 
-    return {"sharpe": sharpe, "max_drawdown": max_dd, "n_trades": int(len(sr))}
+    # Buy-and-hold over the *same* evaluated days (rets[t+1] for each step) — the
+    # benchmark the strategy has to beat to be worth anything.
+    bh = rets[min_train + 1 : len(lab)]
+    return {
+        "sharpe": sharpe,
+        "max_drawdown": max_dd,
+        "n_trades": int(len(sr)),
+        "strategy_return": float(np.prod(1.0 + sr) - 1.0) if len(sr) else float("nan"),
+        "buyhold_return": float(np.prod(1.0 + bh) - 1.0) if len(bh) else float("nan"),
+        "buyhold_sharpe": _sharpe(bh),
+        "hit_rate": (n_hit / n_dir) if n_dir else None,
+        "hit_n": int(n_dir),
+    }
 
 
 def fit_hmm(returns: pd.Series, n_components: int = 3, random_state: int = 42):
@@ -403,6 +422,11 @@ def analyze(
             "sharpe": bt["sharpe"],
             "max_drawdown": bt["max_drawdown"],
             "n_trades": bt["n_trades"],
+            "strategy_return": bt["strategy_return"],
+            "buyhold_return": bt["buyhold_return"],
+            "buyhold_sharpe": bt["buyhold_sharpe"],
+            "hit_rate": bt["hit_rate"],
+            "hit_n": bt["hit_n"],
         },
         "hmm": _hmm_summary(close, hmm),
         "framework": "Roan (@RohOnChain)",
@@ -452,13 +476,20 @@ def _print_pretty(a: dict) -> None:
     wf = a["walk_forward"]
     print("\nWalk-forward backtest (matrix re-estimated every step, no lookahead):")
     if np.isfinite(wf["sharpe"]):
-        print(f"  Sharpe (annualised): {wf['sharpe']:.3f}")
+        print(f"  Strategy Sharpe:     {wf['sharpe']:.3f}")
     else:
-        print("  Sharpe: NaN (insufficient data — try a longer history)")
+        print("  Strategy Sharpe: NaN (insufficient data — try a longer history)")
+    if np.isfinite(wf.get("buyhold_sharpe", float("nan"))):
+        beat = "BEATS" if wf["sharpe"] > wf["buyhold_sharpe"] else "LOSES TO"
+        print(f"  Buy & hold Sharpe:   {wf['buyhold_sharpe']:.3f}   <- strategy {beat} buy & hold")
+    if np.isfinite(wf.get("strategy_return", float("nan"))):
+        print(f"  Strategy return:     {wf['strategy_return'] * 100:+.1f}%   "
+              f"(buy & hold {wf['buyhold_return'] * 100:+.1f}%)")
+    if wf.get("hit_rate") is not None:
+        print(f"  Hit rate:            {wf['hit_rate'] * 100:.1f}%  (n={wf['hit_n']}; "
+              f"~50% = no directional edge)")
     if np.isfinite(wf["max_drawdown"]):
         print(f"  Max drawdown:        {wf['max_drawdown'] * 100:.2f}%")
-    else:
-        print("  Max drawdown: NaN")
     print(f"  Trades evaluated:    {wf['n_trades']}")
 
     hmm = a["hmm"]

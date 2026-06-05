@@ -315,9 +315,12 @@ if barstate.islast
         M := matmul_3x3(M, P)
 
     // Any row of converged M is the stationary distribution; take row 0.
-    stat_bull = array.get(M, 0)
-    stat_bear = array.get(M, 1)
-    stat_side = array.get(M, 2)
+    // M is in INTERNAL index order (0=Side, 1=Bull, 2=Bear), so map each
+    // display label through disp_to_internal — same fix as the matrix table
+    // (without it the long-run-mix values were rotated under the wrong labels).
+    stat_bull = array.get(M, disp_to_internal(0))   // internal 1 = Bull
+    stat_bear = array.get(M, disp_to_internal(1))   // internal 2 = Bear
+    stat_side = array.get(M, disp_to_internal(2))   // internal 0 = Sideways
 
     // ────────────────────────────────────────────────────────────────────────
     // Regime banner — top-left, single cell

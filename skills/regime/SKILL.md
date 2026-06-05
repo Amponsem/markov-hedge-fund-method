@@ -61,7 +61,7 @@ it prints `{"error": "..."}` and exits non-zero. Fields:
 | `transition_matrix` | 3×3 list | row = from-state, col = to-state, rows sum to 1 |
 | `persistence_diagonal` | obj | `bear`/`sideways`/`bull` — P(stay in same regime). High = sticky regime |
 | `stationary_distribution` | obj | `bear`/`sideways`/`bull` — long-run fraction of time in each regime, sums to 1 |
-| `walk_forward` | obj | `sharpe`, `max_drawdown`, `n_trades` from a re-estimated-every-step, no-lookahead backtest. `sharpe`/`max_drawdown` may be `NaN` if history is too short |
+| `walk_forward` | obj | `sharpe`, `max_drawdown`, `n_trades`, plus `buyhold_sharpe`, `strategy_return`, `buyhold_return`, `hit_rate`, `hit_n` from a re-estimated-every-step, no-lookahead backtest. **Compare `sharpe` to `buyhold_sharpe`** — if it doesn't beat buy-and-hold the regime signal adds nothing. `hit_rate` ≈ 50% = no directional edge. `sharpe`/`max_drawdown` may be `NaN` if history is too short |
 | `hmm` | obj | `available: true` → `regimes` (label, latent_state, mean_daily_return) + `caveat`. `available: false` → `reason` (graceful degrade — everything else is still valid) |
 | `framework`, `disclaimer` | str | attribution + "historical, not forward-looking" |
 
